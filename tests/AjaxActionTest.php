@@ -46,7 +46,7 @@ class AjaxActionTest extends LoggedInTest
 		$gui = new \news_admin_gui();
 		foreach($this->news_ids as $id)
 		{
-			$gui->delete(['news_id' => $id]);
+			$gui->delete(['news_id' => $id], false, true);	// cleanup: no ACL check
 		}
 		$this->news_ids = [];
 
@@ -93,12 +93,15 @@ class AjaxActionTest extends LoggedInTest
 	protected function makeCategory(string $name) : int
 	{
 		$cats = new Api\Categories('', 'news_admin');
-		return $this->cat_ids[] = $cats->add([
+		$cat_id = $this->cat_ids[] = $cats->add([
 			'name'   => $name,
 			'descr'  => 'created by news_admin/tests/AjaxActionTest.php',
 			'parent' => 0,
 			'access' => 'public',
 		]);
+		// the test user writes to it, so may delete its news
+		(new \news_admin_acl())->set_rights($cat_id, [], [$GLOBALS['egw_info']['user']['account_id']]);
+		return $cat_id;
 	}
 
 	protected function makeNews(string $headline, int $cat_id) : int

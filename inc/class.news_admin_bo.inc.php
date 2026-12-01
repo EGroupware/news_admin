@@ -199,6 +199,36 @@ class news_admin_bo extends Api\Storage\Base
 	}
 
 	/**
+	 * Delete news, each only if the user may delete it
+	 *
+	 * Deleting needs the same right on the news' category as adding to it (see check_acl()).
+	 * Without $ignore_acl only news given by id are deleted, and only those the user may delete.
+	 *
+	 * @param array|int $keys news_id, or array with key 'news_id' (one id or an array of them)
+	 * @param boolean $only_return_query see Api\Storage\Base::delete()
+	 * @param boolean $ignore_acl true: for callers checking the rights themselves, eg. delete_cat()
+	 * @return int|string number of deleted news, or the query with $only_return_query
+	 */
+	function delete($keys=null, $only_return_query=false, $ignore_acl=false)
+	{
+		if (!$ignore_acl)
+		{
+			$ids = is_array($keys) ? ($keys['news_id'] ?? null) : $keys;
+			if (!$ids || is_array($keys) && array_diff(array_keys($keys), ['news_id']))
+			{
+				return 0;
+			}
+			$ids = array_filter((array)$ids, function($id)
+			{
+				return ($news = (new news_admin_bo())->read((int)$id)) && $this->check_acl(Acl::DELETE, $news);
+			});
+			if (!$ids) return 0;
+			$keys = ['news_id' => array_values($ids)];
+		}
+		return parent::delete($keys, $only_return_query);
+	}
+
+	/**
 	 * Search / list news
 	 *
 	 * Reimplemented for different defaults and the "visibile" filter:
@@ -525,7 +555,16 @@ class news_admin_bo extends Api\Storage\Base
 	 */
 	function save_cat($cat)
 	{
-		if (!is_array($cat) || !$this->admin_cat($cat)) return false;
+		// an existing category is authorised by its stored writers, not the ones sent along
+		$stored = is_array($cat) && !empty($cat['cat_id']) ? $this->read_cat($cat['cat_id']) : null;
+		if (!is_array($cat) || !empty($cat['cat_id']) && !$stored || !$this->admin_cat($stored ?: $cat)) return false;
+
+		// only admins may change who can write, or create global categories
+		if (!isset($GLOBALS['egw_info']['user']['apps']['admin']))
+		{
+			$cat['cat_writable'] = $stored ? $stored['cat_writable'] : [$this->user];
+			if (!$stored) $cat['cat_owner'] = $this->user;
+		}
 
 		$cat['cat_data'] = array();
 		foreach(array('import_url','import_frequency','import_timestamp','keep_imported') as $name)
@@ -607,7 +646,7 @@ class news_admin_bo extends Api\Storage\Base
 
 		if (!$cat_id || !$this->admin_cat($cat)) return false;
 
-		$this->delete(array('cat_id' => $cat_id));
+		$this->delete(array('cat_id' => $cat_id), false, true);	// rights checked above
 
 		$this->cats->delete($cat_id,false,true);	// reparent the subs to our parent
 
