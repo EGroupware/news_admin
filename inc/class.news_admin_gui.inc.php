@@ -62,6 +62,8 @@ class news_admin_gui extends news_admin_bo
 		$news_id = $_content['news_id'] ? $_content['news_id'] : $_GET['news_id'];
 		if(!$this->read($news_id))
 		{
+			$this->init();
+			Framework::window_close(lang('Permission denied!'));
 		}
 
 		$content = array_merge($this->data, $_content);
